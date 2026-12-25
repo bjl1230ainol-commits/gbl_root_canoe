@@ -1,0 +1,48 @@
+name: Build OPD2515 BDS
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  build-bds:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y \
+            build-essential make clang lld llvm \
+            gcc-aarch64-linux-gnu g++-aarch64-linux-gnu \
+            uuid-dev liblzma-dev libssl-dev \
+            nasm acpica-tools bc bison flex device-tree-compiler
+
+      - name: Build BDS only
+        run: make -C submodules/uefi build
+
+      - name: Verify and package BDS
+        run: |
+          set -euo pipefail
+          BDS=submodules/uefi/build/BDS.efi
+          test -s "$BDS"
+          strings "$BDS" | grep -F '0x3d,0x3e-74ed59f'
+          mkdir -p artifacts
+          cp "$BDS" artifacts/BDS.efi
+          {
+            echo "source_commit=${GITHUB_SHA}"
+            echo "size_bytes=$(stat -c %s "$BDS")"
+            echo "sha256=$(sha256sum "$BDS" | awk '{print $1}')"
+            echo 'expected_sfb_oneshot=0x3d,0x3e-74ed59f'
+          } > artifacts/build-metadata.txt
+          cat artifacts/build-metadata.txt
+
+      - name: Upload BDS artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: BDS-opd2515
+          path: artifacts/*
+          if-no-files-found: error
